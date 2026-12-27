@@ -69,10 +69,21 @@ async function resolveRobloxUser(input) {
   };
 }
 
+// Roblox's public users API stopped returning bios in 2026. Only Open Cloud has them.
 async function checkRobloxBio(robloxId, code) {
-  const user = await fetchJson(`https://users.roblox.com/v1/users/${encodeURIComponent(robloxId)}`);
-  const bio = String(user?.description || "");
-  return bio.toLowerCase().includes(String(code).toLowerCase());
+  const apiKey = String(process.env.ROBLOX_API_KEY || "").trim();
+  if (!apiKey) {
+    const err = new Error("ROBLOX_API_KEY is not set");
+    err.code = "NO_ROBLOX_KEY";
+    throw err;
+  }
+  const user = await fetchJson(`https://apis.roblox.com/cloud/v2/users/${encodeURIComponent(robloxId)}`, {
+    headers: { "x-api-key": apiKey },
+  });
+  // Omitted when the bio is empty or not visible to everyone.
+  const bio = String(user?.about || user?.description || "");
+  const normalize = (value) => String(value).toLowerCase().replace(/\s+/g, " ").trim();
+  return normalize(bio).includes(normalize(code));
 }
 
 async function fetchRobloxHeadshots(userIds) {

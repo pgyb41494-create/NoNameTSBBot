@@ -751,23 +751,28 @@ async function handleProfileInteraction(interaction) {
     // Roblox and the API can take longer than Discord's 3 second reply window.
     await interaction.deferUpdate();
     let okBio = false;
-    let lookupFailed = false;
+    let lookupError = null;
     try {
       okBio = await api.roblox.checkRobloxBio(session.roblox.id, session.code);
     } catch (err) {
       console.warn("Roblox bio check failed:", err.message);
-      lookupFailed = true;
+      lookupError = err;
     }
     if (!okBio) {
       return interaction.editReply({
         content: null,
         embeds: [
-          lookupFailed
-            ? danger("Roblox didn't answer", "I couldn't read your Roblox bio. Wait a minute, then click the button again.")
-            : danger(
-                "Not found",
-                `The phrase was not found in your Roblox bio. Make sure you added:\n\`${session.code}\`\n\nSave your bio, then click the button again.`
-              ),
+          lookupError?.code === "NO_ROBLOX_KEY"
+            ? danger(
+                "Verification unavailable",
+                "The bot can't read Roblox bios yet. Ask a server admin to turn off Roblox verification in `/tsbsetup`, or try again later."
+              )
+            : lookupError
+              ? danger("Roblox didn't answer", "I couldn't read your Roblox bio. Wait a minute, then click the button again.")
+              : danger(
+                  "Not found",
+                  `The phrase was not found in your Roblox bio. Make sure you added:\n\`${session.code}\`\n\nSave your bio, set who can see it to **Everyone**, then click the button again.`
+                ),
         ],
         components: verifyPayload(session).components,
       });

@@ -9,6 +9,7 @@ const {
   PermissionFlagsBits,
   EmbedBuilder,
 } = require("discord.js");
+const crypto = require("crypto");
 const api = require("../utils/loadApi");
 const { surface, danger, ok, brand } = require("../utils/embeds");
 const { isOwner, isAdminOrOwner } = require("../utils/permissions");
@@ -317,11 +318,16 @@ function registerPrompt(userId) {
   };
 }
 
+// Plain words only: Roblox's text filter turns letter/number codes in a bio into "####".
+const VERIFY_WORDS = (
+  "apple banana cherry lemon mango peach river ocean forest meadow mountain valley " +
+  "cloud rain snow wind sun moon star sky tree leaf flower garden " +
+  "rabbit panda tiger otter eagle dolphin turtle penguin pencil paper candle window " +
+  "bridge castle island harbor blue green yellow purple orange silver happy quiet"
+).split(" ");
+
 function genVerifyCode() {
-  const chars = "ABCDEF0123456789";
-  let code = "";
-  for (let i = 0; i < 6; i += 1) code += chars[Math.floor(Math.random() * chars.length)];
-  return `${String(brand.name || "ASCENDANT").replace(/\s+/g, "").toUpperCase()}-${code}`;
+  return Array.from({ length: 5 }, () => VERIFY_WORDS[crypto.randomInt(VERIFY_WORDS.length)]).join(" ");
 }
 
 function refreshBoards(guild, userId) {
@@ -742,22 +748,33 @@ async function handleProfileInteraction(interaction) {
         components: [],
       });
     }
-    const okBio = await api.roblox.checkRobloxBio(session.roblox.id, session.code);
+    // Roblox and the API can take longer than Discord's 3 second reply window.
+    await interaction.deferUpdate();
+    let okBio = false;
+    let lookupFailed = false;
+    try {
+      okBio = await api.roblox.checkRobloxBio(session.roblox.id, session.code);
+    } catch (err) {
+      console.warn("Roblox bio check failed:", err.message);
+      lookupFailed = true;
+    }
     if (!okBio) {
-      return interaction.update({
+      return interaction.editReply({
         content: null,
         embeds: [
-          danger(
-            "Not found",
-            `The code was not found in your Roblox bio. Make sure you added:\n\`${session.code}\`\n\nThen click the button again.`
-          ),
+          lookupFailed
+            ? danger("Roblox didn't answer", "I couldn't read your Roblox bio. Wait a minute, then click the button again.")
+            : danger(
+                "Not found",
+                `The phrase was not found in your Roblox bio. Make sure you added:\n\`${session.code}\`\n\nSave your bio, then click the button again.`
+              ),
         ],
         components: verifyPayload(session).components,
       });
     }
     const guild = await resolveGuild(interaction, session);
     if (!guild) {
-      return interaction.update({
+      return interaction.editReply({
         content: "Could not find the server for this profile. Start verification from the server again.",
         embeds: [],
         components: [],
@@ -765,7 +782,7 @@ async function handleProfileInteraction(interaction) {
     }
     const subjectId = profileSubjectId(session, interaction);
     const payload = await persistSession(guild, subjectId, session, interaction.user.id);
-    return interaction.update({
+    return interaction.editReply({
       ...payload,
       content: session.adminCreating ? `Profile created for <@${subjectId}>.` : null,
     });
